@@ -250,7 +250,7 @@ const jailIdx=ty=>DK[ty].findIndex(c=>c.jail);
 const range=n=>[...Array(n).keys()];
 
 function newGame(lob,money,split){
- return {ph:'play',split:!!split,pl:lob.map((p,i)=>({k:p.k,n:p.n,c:COLS[i%6],m:money,pos:0,jail:0,jc:[],out:false,cr:null})),own:{},cur:0,
+ return {ph:'play',split:!!split,pl:lob.map((p,i)=>({k:p.k,n:p.n,bot:!!p.bot,c:COLS[i%6],m:money,pos:0,jail:0,jc:[],out:false,cr:null})),own:{},cur:0,
   t:{rolled:false,dbl:0,d:[1,1],buy:null,card:null,rc:0,d1:null,rc1:0},dk:{ch:shuf(range(CH.length)),cc:shuf(range(CC.length))},log:['Oyun başladı! Sıra: '+lob[0].n],trade:null,v:0,w:null};
 }
 function pay(S,fi,ti,amt){const F=S.pl[fi];F.m-=amt;if(ti!=null)S.pl[ti].m+=amt;if(F.m<0)F.cr=ti!=null?S.pl[ti].k:null}
@@ -394,7 +394,21 @@ function logSounds(S,dly){const L=S.log;let n=[];if(prevTop!==null){const i=L.in
 function stateMsg(){return {t:'s',s:ST,on:ON}}
 function broadcast(){const m=stateMsg();for(const k in conns){const x=conns[k];try{if(x.c.open)x.c.send(m)}catch(e){}}render()}
 function updOn(){ON=[PID].concat(Object.values(conns).filter(x=>x.c.open).map(x=>x.pid));broadcast()}
-function push(){ST.v=(ST.v||0)+1;lsSet('emhost',{code:CODE,ST});broadcast()}
+function push(){ST.v=(ST.v||0)+1;lsSet('emhost',{code:CODE,ST});broadcast();botTick()}
+/* ---- botlar (yönetici telefonunda çalışır) ---- */
+let botT=null,botLast='';
+function botTick(){clearTimeout(botT);if(!HOST||!ST||ST.ph!=='play'||dead)return;const ms=botLast==='roll'?2900:botLast==='buy'?1500:1400;botT=setTimeout(botStep,ms)}
+function botStep(){if(!HOST||!ST||ST.ph!=='play'||dead)return;const S=ST,bots=S.pl.filter(p=>p.bot&&!p.out);if(!bots.length)return;
+ const own=p=>Object.keys(S.own).map(Number).filter(s=>S.own[s].o===p.k);
+ const doA=(p,a)=>{const e=hostAct(p.k,a);botLast=a.a;return e===null};
+ for(const p of bots)if(p.m<0){for(const s of own(p))if(doA(p,{a:'sellh',s}))return;for(const s of own(p))if(doA(p,{a:'mort',s}))return;if(doA(p,{a:'bankrupt'}))return}
+ if(S.trade){const X=S.trade,p=bots.find(b=>b.k===X.t);if(p){const val=x=>x.m+x.ps.reduce((a,s)=>a+SQ[s].p,0);doA(p,{a:val(X.g)>=val(X.r)*1.1?'tacc':'trej'});return}}
+ const c=S.pl[S.cur];if(!c.bot||c.out)return;const T=S.t;
+ if(T.buy!=null){doA(c,{a:c.m>=SQ[T.buy].p+80?'buy':'pass'});return}
+ if(!T.rolled){if(c.jail&&T.d1==null&&c.jc.length&&doA(c,{a:'jcard'}))return;if(c.jail&&T.d1==null&&c.m>300&&doA(c,{a:'bail'}))return;doA(c,{a:'roll'});return}
+ for(const s of own(c)){const q=SQ[s];if(q.t==='prop'&&c.m>q.hc+250&&doA(c,{a:'build',s}))return}
+ for(const s of own(c)){if(S.own[s].mg&&c.m>SQ[s].p+300&&doA(c,{a:'unmort',s}))return}
+ if(!doA(c,{a:'end'}))botTick()}
 function hostStart(code){return new Promise((res,rej)=>{let tries=0,opened=false;
  const go=()=>{peer=new Peer('emlak-'+code.toLowerCase(),{debug:0});
   peer.on('open',()=>{ok=true;opened=true;res()});
@@ -430,10 +444,12 @@ function hostAct(pid,a){
  if(!a||typeof a!=='object')return 'Geçersiz';
  if(ST.ph==='lobby'){if(pid!==PID)return 'Oyunu yönetici başlatacak';
   if(a.a==='money'){ST.money=[1000,1500,2000].includes(a.v)?a.v:1500;push();return null}
+  if(a.a==='addbot'){if(ST.lob.length>=6)return 'Oda dolu';const n=ST.lob.filter(p=>p.bot).length+1;ST.lob.push({k:'bot'+Math.random().toString(36).slice(2,8),n:'Bot '+n,bot:1});push();return null}
+  if(a.a==='rmbot'){ST.lob=ST.lob.filter(p=>!(p.bot&&p.k===a.k));push();return null}
   if(a.a==='split'){ST.split=ST.split===false;push();return null}
   if(a.a==='start'){if(ST.lob.length<2)return 'En az 2 oyuncu gerekli';ST=newGame(ST.lob.slice(0,6),ST.money||1500,ST.split!==false);push();return null}
   return 'Önce oyun başlamalı'}
- if(a.a==='new'){if(pid!==PID)return 'Sadece yönetici';ST={ph:'lobby',lob:ST.pl.map(p=>({k:p.k,n:p.n})),money:1500,split:ST.split!==false,v:(ST.v||0)+1};push();return null}
+ if(a.a==='new'){if(pid!==PID)return 'Sadece yönetici';ST={ph:'lobby',lob:ST.pl.map(p=>({k:p.k,n:p.n,bot:p.bot})),money:1500,split:ST.split!==false,v:(ST.v||0)+1};push();return null}
  if(a.a==='kick'||a.a==='finish'){if(pid!==PID)return 'Sadece yönetici';if(ST.ph!=='play')return 'Oyun bitti';
   if(a.a==='kick'){const i=ST.pl.findIndex(p=>p.k===a.k);if(i<0||ST.pl[i].out)return 'Oyuncu yok';ST.pl[i].cr=null;bankrupt(ST,i);addLog(ST,'Yönetici '+ST.pl[i].n+' oyuncusunu oyundan çıkardı.')}
   else{const al=ST.pl.filter(p=>!p.out).sort((x,y)=>worth(ST,y)-worth(ST,x));ST.ph='end';ST.w=al[0].k;ST.fin=1;addLog(ST,'Oyun bitirildi. En zengin: '+al[0].n)}
@@ -482,7 +498,7 @@ async function go(code,host){
  if(host){const sv=lsGet('emhost');ST=sv&&sv.code===code?sv.ST:{ph:'lobby',lob:[{k:PID,n:myName}],money:1500,v:1};
   if(ST.ph==='lobby')join(PID,myName);
   try{await hostStart(code)}catch(e){return say('Oda kurulamadı ('+((e&&e.type)||'hata')+'). Tekrar dene.')}
-  ON=[PID]}
+  ON=[PID];setTimeout(botTick,1500)}
  else{ST=null;clientStart(code)}
  lsSet('emlast',{code,host});vmode='game';lastCur=null;render();
 }
@@ -580,7 +596,8 @@ function render(){
  if(!ST){app.innerHTML=top+`<div class="card" style="text-align:center"><h2>Odaya bağlanılıyor</h2><p class="mut">Kod: <b>${esc(CODE)}</b>. Odayı kuranın sayfası açık olmalı. Uzun sürerse Wi-Fi ile mobil veri arasında geçiş yap.</p></div><button class="btn wide" data-ui="leave">Ana menü</button>`;return}
  if(ST.ph==='lobby'){
   app.innerHTML=top+`<div class="card" style="text-align:center"><p class="mut">Oda kodu</p><h1 style="letter-spacing:.1em">${esc(CODE)}</h1><p class="mut">Arkadaşların linki açıp bu kodla katılsın.</p></div>
-  <div class="card"><h2>Oyuncular (${ST.lob.length}/6)</h2>${ST.lob.map((p,i)=>`<div class="pl"><span class="dot" style="background:${COLS[i]}"></span><span class="nm">${esc(p.n)}${p.k===PID?' (sen)':''}</span></div>`).join('')}</div>
+  <div class="card"><h2>Oyuncular (${ST.lob.length}/6)</h2>${ST.lob.map((p,i)=>`<div class="pl"><span class="dot" style="background:${COLS[i]}"></span><span class="nm">${esc(p.n)}${p.k===PID?' (sen)':''}${p.bot?' <span class="mut">· bot</span>':''}</span>${HOST&&p.bot?`<button class="btn sm" data-ui="rmbot" data-k="${esc(p.k)}">Çıkar</button>`:''}</div>`).join('')}
+  ${HOST?`<button class="btn wide" data-ui="addbot" ${ST.lob.length>=6?'disabled':''}>+ Bot ekle (deneme için)</button>`:''}</div>
   ${HOST?`<div class="card"><div class="tog"><span><b>Zarlar tek tek atılsın</b><br><span class="mut" style="font-size:14px">Önce bir zar, piyon yürür, sonra ikinci zar</span></span><button class="sw2 ${ST.split!==false?'on':''}" data-ui="split" aria-label="Tek tek zar"></button></div></div><div class="card"><h2>Başlangıç parası</h2><div class="row">${[1000,1500,2000].map(v=>`<button class="btn ${ST.money===v?'gold':''}" style="flex:1" data-ui="money" data-v="${v}">${fmt(v)}</button>`).join('')}</div></div>
   <button class="btn pri wide" data-a="start" ${ST.lob.length<2?'disabled':''}>${ST.lob.length<2?'Arkadaşlarını bekle':'Oyunu başlat'}</button>`:`<p class="mut" style="text-align:center">Yönetici oyunu başlatacak.</p>`}
   <button class="btn wide" data-ui="leave">Odadan çık</button>`+RULES;return}
@@ -614,7 +631,7 @@ function render(){
    return `<div class="md${w.mg?' mg':''}"><div class="mh" style="${hdr}" data-ui="sq" data-s="${s}">${esc(q.n)}</div><div class="mb"><div class="ms">${st}</div>${B.join('')}</div></div>`}).join('')}</div>`:'<p class="mut">Henüz tapun yok. Sahipsiz bir yere gelince satın alabilirsin.</p>'}</div>`}
  if(S.ph==='end'){const R=S.pl.slice().sort((a,b)=>worth(S,b)-worth(S,a));h+=`<div class="card"><h2>Sonuç</h2>${R.map(p=>`<div class="pl"><span class="dot" style="background:${p.c}"></span><span class="nm">${esc(p.n)}</span><span class="m">${p.out?'iflas':fmt(worth(S,p))}</span></div>`).join('')}</div>`;if(HOST)h+=`<button class="btn gold wide" data-a="new">Yeni oyun (aynı oda)</button>`}
  h+=`<details class="card log"${openLog?' open':''} id="logd"><summary>Olanlar</summary>${S.log.slice(0,20).map(t=>`<div>${esc(t)}</div>`).join('')}</details>`;
- if(HOST&&S.ph==='play')h+=`<details class="card"${openAdm?' open':''} id="admd"><summary>Yönetici</summary><p class="mut" style="font-size:14px">Bağlantısı kopan ya da oyunu kilitleyen birini çıkarabilirsin.</p>${S.pl.map(p=>`<div class="pl${p.out?' out':''}"><span class="dot" style="background:${p.c}"></span><span class="ol${ON.includes(p.k)?'':' no'}"></span><span class="nm">${esc(p.n)}${p.k===PID?' (sen)':''}</span>${p.k!==PID&&!p.out?`<button class="btn sm" data-ui="kick" data-k="${esc(p.k)}">${arm==='kick'+p.k?'Emin misin?':'Çıkar'}</button>`:''}</div>`).join('')}
+ if(HOST&&S.ph==='play')h+=`<details class="card"${openAdm?' open':''} id="admd"><summary>Yönetici</summary><p class="mut" style="font-size:14px">Bağlantısı kopan ya da oyunu kilitleyen birini çıkarabilirsin.</p>${S.pl.map(p=>`<div class="pl${p.out?' out':''}"><span class="dot" style="background:${p.c}"></span><span class="ol${ON.includes(p.k)||p.bot?'':' no'}"></span><span class="nm">${esc(p.n)}${p.k===PID?' (sen)':''}</span>${p.k!==PID&&!p.out?`<button class="btn sm" data-ui="kick" data-k="${esc(p.k)}">${arm==='kick'+p.k?'Emin misin?':'Çıkar'}</button>`:''}</div>`).join('')}
   <button class="btn wide" data-ui="finish">${arm==='finish'?'Emin misin? En zengin kazanır':'Oyunu şimdi bitir'}</button></details>`;
  h+=`<button class="btn wide" data-ui="leave">Odadan çık</button>`+RULES;
  app.innerHTML=h;
@@ -657,6 +674,8 @@ document.addEventListener('click',e=>{
  else if(u==='mute'){SND.toggle();$('#mub').textContent=SND.mute?'Ses kapalı':'Ses açık'}
  else if(u==='money')send({a:'money',v:+b.dataset.v});
  else if(u==='split')send({a:'split'});
+ else if(u==='addbot')send({a:'addbot'});
+ else if(u==='rmbot')send({a:'rmbot',k:b.dataset.k});
  else if(u==='popx')closePop();
  else if(u==='sq')openSq(+b.dataset.s);
  else if(u==='close')closeModal();
