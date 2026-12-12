@@ -168,7 +168,7 @@ function reveal(){
 }
 
 function nightIntro(){
- S.gece++;S.acts={kill:[],bite:[],prot:null};S.q=alive();S.qi=0;
+ S.gece++;S.acts={kill:[],bite:[],prot:null};S.q=alive();S.qi=0;speak('Gece oldu. Köy uyusun, herkes gözlerini kapatsın.');
  show(`<div class="center"><div class="moon"></div><h1 class="big">${S.gece}. gece</h1>
  <p>Köye karanlık çöktü. Telefonu sırayla elden ele geçirin.</p><p class="mut">Herkes kendi sırasında bir seçim yapacak, ekrana bakan başkası olmasın.</p>
  <button class="primary" data-act="ok">Geceyi başlat</button></div>`,{ok:nightNext});
@@ -225,6 +225,7 @@ function morning(){
  else msg=kill!=null?'Bu gece kimse ölmedi. Biri kurtarılmış olabilir…':'Bu gece kimse ölmedi.';
  if(bite!=null&&bite!==prot&&S.p[bite].alive&&S.p[bite].rol!=='vampir'&&S.p[bite].rol!=='zombi'){S.p[bite].rol='zombi';S.p[bite].yeni=true}
  S.lastProt=prot;
+ speak('Sabah oldu, köy uyansın. '+msg.replace(/<[^>]+>/g,''));
  const w=winner();
  show(`<div class="center"><div class="sun"></div><h1 class="big">${S.gece}. gün</h1><p style="font-size:20px">${msg}</p>
  <button class="primary" data-act="ok">${w?'Sonucu gör':'Tartışmaya geç'}</button></div>`,{ok(){w?end(w):day()}});
@@ -273,7 +274,6 @@ const TE=new TextEncoder(),TD=new TextDecoder();
 function obf(s,k){const a=TE.encode(s),b=TE.encode(k+'~vk');let o='';a.forEach((x,i)=>o+=String.fromCharCode(x^b[i%b.length]));return btoa(o)}
 function deobf(s,k){const a=atob(s),b=TE.encode(k+'~vk'),u=new Uint8Array(a.length);for(let i=0;i<a.length;i++)u[i]=a.charCodeAt(i)^b[i%b.length];return TD.decode(u)}
 const modeS=a=>{if(!a.length)return null;const m={};a.forEach(x=>m[x]=(m[x]||0)+1);const mx=Math.max(...Object.values(m));const c=Object.keys(m).filter(k=>m[k]===mx);return c[Math.floor(Math.random()*c.length)]};
-
 /* ---- PeerJS oda katmanı ---- */
 const PJ={join(code,host){return new Promise((res,rej)=>{
  const hid='vkoylu-'+code.toLowerCase();
@@ -341,7 +341,7 @@ async function go(code,host){
  CODE=code;HOST=host;vmode='online';lastHtml='';peek=false;mine={n:myName,pid:PID};
  lsSet('vklast',{code,host});
  if(host){const sv=lsGet('vkhost');if(sv&&sv.code===code){ST=sv.ST;HS=sv.HS}else{ST={ph:'lobby',cfg:{vampir:1,zombi:1,doktor:1,gozcu:0,koylu:2,goster:true,sure:3},lob:[],pl:[],pv:{},g:0};HS=null}
-  mine.h=1;mine.st=ST;if(!clk)clk=setInterval(()=>{if(HOST&&ST&&ST.ph==='day'&&Date.now()>=ST.dl){ST.ph='vote';ST.dn=0;push()}},1000)}
+  mine.h=1;mine.st=ST;if(!clk)clk=setInterval(()=>{if(!HOST||!ST)return;if(ST.ph==='day'&&Date.now()>=ST.dl){ST.ph='vote';ST.dn=0;push()}else if(ST.ph==='night'&&ST.nu&&Date.now()>=ST.nu)nextStep()},500)}
  else ST=null;
  NR.presence(mine).catch(e=>console.warn(e));
  NR.onPeers(onPeers,()=>{conn=false;draw()});
@@ -373,10 +373,10 @@ function hostTick(){
  if(!ST)return;const before=JSON.stringify(ST),m=pm();
  if(ST.ph==='lobby'){ST.lob=Object.values(m).filter(x=>typeof x.n==='string'&&x.n).map(x=>({k:x.pid,n:x.n.slice(0,14)}))}
  else if(ST.ph==='role'){ST.dn=ST.pl.filter(p=>m[p.k]&&m[p.k].ok===ST.gid).length;if(ST.dn>=ST.pl.length)return startNight()}
- else if(ST.ph==='night'){let d=0,ch=false;
-  for(const p of alv()){const na=m[p.k]&&m[p.k].na;if(na&&na.g===GK()&&validT(na.t)){d++;
-   if(HS.roles[p.k]==='gozcu'&&!(HS.gz[p.k]&&HS.gz[p.k][0]===ST.g)){HS.gz[p.k]=[ST.g,R[HS.roles[na.t]].t,P(na.t).n];ch=true}}}
-  ST.dn=d;if(ch)buildPv();if(d>=alv().length)return resolveNight()}
+ else if(ST.ph==='night'){let d=0,ch=false;const r=ST.order[ST.ns],act=alv().filter(p=>HS.roles[p.k]===r);
+  for(const p of act){const na=m[p.k]&&m[p.k].na;if(na&&na.g===GK()&&validT(na.t)){d++;
+   if(r==='gozcu'&&!(HS.gz[p.k]&&HS.gz[p.k][0]===ST.g)){HS.gz[p.k]=[ST.g,R[HS.roles[na.t]].t,P(na.t).n];ch=true}}}
+  if(ch)buildPv();if(d>=act.length&&!ST.nu)ST.nu=Date.now()+(act.length?(r==='gozcu'?6000:3000):6000+Math.random()*4000)}
  else if(ST.ph==='vote'){ST.dn=alv().filter(p=>{const v=m[p.k]&&m[p.k].vt;return v&&v.g===GK()}).length;if(ST.dn>=alv().length)return resolveVote()}
  if(JSON.stringify(ST)!==before)push();
 }
@@ -385,10 +385,11 @@ function startGame(){
  ['vampir','zombi','doktor','gozcu','koylu'].forEach(r=>{for(let i=0;i<(c[r]||0);i++)roles.push(r)});
  if(pl.length<3||roles.length!==pl.length)return;shuffle(roles);
  HS={roles:{},orig:{},yeni:{},gz:{},lp:null};pl.forEach((p,i)=>{HS.roles[p.k]=HS.orig[p.k]=roles[i]});
- Object.assign(ST,{pl:pl.map(p=>({k:p.k,n:p.n,a:1})),gid:Math.random().toString(36).slice(2,8),g:0,ph:'role',dn:0,msg:'',w:null,rev:null,vr:null,lp:null});
- buildPv();push();
+ Object.assign(ST,{order:['vampir','zombi','doktor','gozcu'].filter(r=>c[r]>0),pl:pl.map(p=>({k:p.k,n:p.n,a:1})),gid:Math.random().toString(36).slice(2,8),g:0,ph:'role',dn:0,msg:'',w:null,rev:null,vr:null,lp:null});
+ buildPv();push();unlock();
 }
-function startNight(){ST.g++;ST.ph='night';ST.dn=0;ST.lp=HS.lp;buildPv();push()}
+function startNight(){ST.g++;ST.ph='night';ST.ns=0;ST.nu=null;ST.dn=0;ST.lp=HS.lp;if(!ST.order||!ST.order.length)ST.order=['vampir'];buildPv();push();hostTick()}
+function nextStep(){ST.ns++;ST.nu=null;if(ST.ns>=ST.order.length)return resolveNight();push();hostTick()}
 function resolveNight(){
  const m=pm(),kills=[],bites=[];let prot=null;
  for(const p of alv()){const na=m[p.k]&&m[p.k].na;if(!na||na.g!==GK()||!validT(na.t))continue;const t=na.t,r=HS.roles[p.k];
@@ -411,10 +412,29 @@ function resolveVote(){
  ST.ph='hang';ST.dn=0;push();
 }
 function endOn(w){ST.ph='end';ST.w=w;ST.rev=ST.pl.map(p=>({n:p.n,a:p.a,r:HS.roles[p.k],o:HS.orig[p.k]}));ST.pv={};push()}
-function force(){if(ST.ph==='role')startNight();else if(ST.ph==='night')resolveNight();else if(ST.ph==='vote')resolveVote()}
+function force(){if(ST.ph==='role')startNight();else if(ST.ph==='night')nextStep();else if(ST.ph==='vote')resolveVote()}
 
+const PL={vampir:'Vampirler',zombi:'Zombiler',doktor:'Doktor',gozcu:'Gözcü',koylu:'Köylüler'};
+function speak(t){try{const u=new SpeechSynthesisUtterance(t);u.lang='tr-TR';u.rate=.92;const v=speechSynthesis.getVoices().find(v=>/^tr/i.test(v.lang));if(v)u.voice=v;speechSynthesis.speak(u)}catch(e){}}
+function unlock(){try{speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(' '))}catch(e){}}
+let lastN=null;
+function narrate(){
+ if(!HOST||!ST||ST.cfg.ses===false)return;
+ const k=ST.ph+'|'+ST.g+'|'+(ST.ph==='night'?ST.ns:'');if(lastN&&lastN.k===k)return;
+ const p=lastN;lastN={k,ph:ST.ph,cur:ST.ph==='night'?ST.order[ST.ns]:null};if(!p)return;
+ let t='';
+ if(ST.ph==='night'){const c=PL[ST.order[ST.ns]];t=p.ph==='night'?`${PL[p.cur]} uyusun. ${c} uyansın.`:`Gece oldu. Köy uyusun, herkes gözlerini kapatsın. ${c} uyansın.`}
+ else if(ST.ph==='morning')t=(p.cur?PL[p.cur]+' uyusun. ':'')+'Sabah oldu, köy uyansın. '+ST.msg;
+ else if(ST.ph==='role')t='Herkes rolüne gizlice baksın.';
+ else if(ST.ph==='day')t='Tartışma başladı.';
+ else if(ST.ph==='vote')t='Oylama zamanı.';
+ else if(ST.ph==='hang')t=ST.msg;
+ else if(ST.ph==='end')t=(p.cur?PL[p.cur]+' uyusun. Sabah oldu, köy uyansın. ':'')+ST.msg+' '+(TK[ST.w]||TK.koy)[0]+' kazandı!';
+ if(t)speak(t);
+}
 function draw(){
  if(vmode!=='online')return;
+ narrate();
  let h='',H={};
  const top=`<div class="top"><span>Oda <b>${esc(CODE)}</b>${HOST?' · yönetici':''}</span><span class="${conn?'ok':'off'}">${conn?'● bağlı':'○ bağlanıyor'}</span></div>`;
  H.lv=()=>{try{NR.leave()}catch(e){}NR=null;HOST=false;ST=null;home()};
@@ -436,11 +456,11 @@ function draw(){
   if(HOST){
    const step=r=>`<div class="rolerow">${ico(r)}<b>${R[r].ad}</b><button class="icon" data-act="mn" data-r="${r}" aria-label="Azalt">−</button><span class="cnt">${c[r]}</span><button class="icon" data-act="pl" data-r="${r}" aria-label="Arttır">+</button></div>`;
    h+=`<div class="card"><h2>Roller</h2>${['vampir','zombi','doktor','gozcu'].map(step).join('')}${step('koylu')}<p class="${tot===n?'mut':'warn'}">Roller: ${tot} / Oyuncu: ${n}${tot===n?' ✓':' — eşit olmalı'}</p>
-   <div class="tog"><span>Ölenin rolü açıklansın</span><button class="sw ${c.goster?'on':''}" data-act="gs" aria-label="Rol açıklama"></button></div>
+   <div class="tog"><span>Ölenin rolü açıklansın</span><button class="sw ${c.goster?'on':''}" data-act="gs" aria-label="Rol açıklama"></button></div><div class="tog"><span>Sesli anlatıcı (bu telefondan)</span><button class="sw ${c.ses!==false?'on':''}" data-act="se" aria-label="Sesli anlatıcı"></button></div>
    <div class="rolerow" style="border:0"><b style="font-weight:400">Tartışma süresi</b><button class="icon" data-act="sm" aria-label="Azalt">−</button><span class="cnt">${c.sure}</span><button class="icon" data-act="sp" aria-label="Arttır">+</button><span class="mut">dk</span></div>
    </div>
    <button class="primary" data-act="st" ${n<3||k<0||c.vampir+c.zombi<1?'disabled':''}>${n<3?'Arkadaşların henüz katılmadı ('+n+' kişi)':k<0?'Rol sayısını oyuncu sayısına eşitle':'Oyunu başlat'}</button>`;
-   Object.assign(H,{pl(b){ST.cfg[b.dataset.r]++;push()},mn(b){ST.cfg[b.dataset.r]=Math.max(0,ST.cfg[b.dataset.r]-1);push()},gs(){ST.cfg.goster=!ST.cfg.goster;push()},sp(){ST.cfg.sure=Math.min(15,ST.cfg.sure+1);push()},sm(){ST.cfg.sure=Math.max(1,ST.cfg.sure-1);push()},st:startGame});
+   Object.assign(H,{pl(b){ST.cfg[b.dataset.r]++;push()},mn(b){ST.cfg[b.dataset.r]=Math.max(0,ST.cfg[b.dataset.r]-1);push()},gs(){ST.cfg.goster=!ST.cfg.goster;push()},se(){ST.cfg.ses=ST.cfg.ses===false;unlock();push()},sp(){ST.cfg.sure=Math.min(15,ST.cfg.sure+1);push()},sm(){ST.cfg.sure=Math.max(1,ST.cfg.sure-1);push()},st:startGame});
   }else h+=`<p class="mut" style="text-align:center">Yönetici oyunu başlatacak.</p>`;
   h+=leave;return out(h,H);
  }
@@ -451,20 +471,22 @@ function draw(){
   return out(h,H);
  }
  if(ph==='night'){
-  if(!me.a){h=top+`<div class="center"><div class="moon" style="filter:grayscale(1)"></div><h1>Öldün</h1><p class="mut">Sessizce izle, ipucu verme.</p><p class="mut">${ST.dn||0}/${alv().length} seçim yapıldı</p></div>`+(HOST?'<button class="ghost" data-act="fc">Bekleme, devam et</button>':'');return out(h,H)}
+  const cur=ST.order[ST.ns],fc=HOST?'<button class="ghost" data-act="fc">Bekleme, sıradakine geç</button>':'';
+  const sleep=sub=>top+`<div class="center"><div class="moon"${me.a?'':' style="filter:grayscale(1)"'}></div><h1 class="big">${ST.g}. gece</h1><p style="font-size:22px">Uyuyorsun</p><p class="mut">${sub}</p><p style="margin-top:18px">Şu an uyanık: <b style="color:${R[cur].c}">${PL[cur]}</b></p></div>`+fc;
+  if(!me.a)return out(sleep('Öldün. Gözlerini kapat, sessizce izle.'),H);
+  if(!pv||pv.r!==cur)return out(sleep('Gözlerini kapat. Sıran gelince anlatıcı seni uyandıracak.'),H);
   if(mine.na&&mine.na.g===GK()){
-   if(pv&&pv.r==='gozcu'&&pv.gz&&pv.gz[0]===ST.g){const t=TK[pv.gz[1]];h=top+`<div class="rolecard" style="--c:${t[1]}"><p class="mut">${esc(pv.gz[2])} şu tarafta:</p><h1>${t[0]}</h1></div>`+wait('Diğerleri bekleniyor')}
-   else h=top+`<div class="center" style="padding-top:2vh"><h1>Kaydedildi</h1></div>`+wait('Diğerleri seçim yapıyor');
+   if(pv.r==='gozcu'&&pv.gz&&pv.gz[0]===ST.g){const t=TK[pv.gz[1]];h=top+`<div class="rolecard" style="--c:${t[1]}"><p class="mut">${esc(pv.gz[2])} şu tarafta:</p><h1>${t[0]}</h1></div><p class="mut" style="text-align:center">Aklında tut, birazdan uyuyacaksın.</p>`+fc}
+   else h=sleep('Seçimin kaydedildi. Gözlerini kapat.');
    return out(h,H);
   }
-  if(!pv){h=top+'<p class="mut">Yükleniyor…</p>';return out(h,H)}
   const r=pv.r,al=alv();let title,list;
   if(r==='vampir'){title='Bu gece kimi öldürüyorsun?';list=al.filter(p=>p.k!==PID&&!pv.al.includes(p.n))}
   else if(r==='zombi'){title='Bu gece kimi ısırıyorsun?';list=al.filter(p=>p.k!==PID&&!pv.al.includes(p.n))}
   else if(r==='doktor'){title='Bu gece kimi koruyorsun?';list=al}
   else if(r==='gozcu'){title='Kimin tarafını öğrenmek istiyorsun?';list=al.filter(p=>p.k!==PID)}
   else{title='Kimden şüpheleniyorsun?';list=al.filter(p=>p.k!==PID)}
-  h=top+`<h1 style="text-align:center;margin:10px 0">${ST.g}. gece</h1>`+card(1)+(pv.y?`<div class="banner">Dün gece ısırıldın. Artık sen de bir Zombisin!</div>`:'')+
+  h=top+`<h1 style="text-align:center;margin:10px 0">Uyan, ${PL[r]}!</h1>`+card(1)+(pv.y?`<div class="banner">Dün gece ısırıldın. Artık sen de bir Zombisin!</div>`:'')+
   `<h2>${title}</h2>${r==='koylu'?'<p class="mut">Gücün yok, seçimin sadece not alınır. Kimse anlamasın diye herkes seçim yapıyor.</p>':''}
   ${r==='doktor'&&ST.lp&&P(ST.lp)?`<p class="mut">Dün gece ${esc(P(ST.lp).n)} korundu, bu gece onu seçemezsin.</p>`:''}
   <div class="grid">${list.map(p=>`<button class="pl" data-act="ch" data-k="${esc(p.k)}" ${r==='doktor'&&p.k===ST.lp?'disabled':''}>${esc(p.n)}${p.k===PID?' (sen)':''}</button>`).join('')}</div>`;
