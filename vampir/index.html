@@ -64,6 +64,7 @@ details li{margin:6px 0;color:var(--mut)}details li b{color:var(--ink)}
 .list div{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid #ffffff0c}
 .dead{opacity:.45;text-decoration:line-through}
 .banner{background:#84cc1626;border:1px solid #84cc16;color:#d9f99d;border-radius:14px;padding:12px;margin:12px 0;font-weight:700;text-align:center}
+.vote .vr{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid #ffffff10}.vote .okt{color:#86efac;font-weight:700}.vc{display:inline-block;margin-left:6px;font-size:12px;background:var(--acc);color:#fff;border-radius:99px;padding:1px 8px;vertical-align:middle}
 .top{display:flex;justify-content:space-between;gap:10px;font-size:14px;color:var(--mut);padding:4px 2px}.top .ok{color:#86efac}.top .off{color:#fb7185}
 .sun{width:120px;height:120px;margin:0 auto 10px;border-radius:50%;background:radial-gradient(circle,#fde68a,#f59e0b 60%,transparent 62%);box-shadow:0 0 60px #f59e0b88}
 .moon{width:110px;height:110px;margin:0 auto 14px;border-radius:50%;background:var(--moon);box-shadow:0 0 70px #efe3c866,inset -18px -10px 0 #d8c9a6}
@@ -363,10 +364,11 @@ const P=k=>ST.pl.find(p=>p.k===k);
 const validT=t=>typeof t==='string'&&ST.pl.some(p=>p.k===t&&p.a);
 
 function buildPv(){
- ST.pv={};
+ ST.pv={};let mm=null;try{mm=NR?pm():null}catch(e){}
  for(const p of ST.pl){const r=HS.roles[p.k];
   const o={r,al:(r==='vampir'||r==='zombi')?ST.pl.filter(q=>q.k!==p.k&&q.a&&HS.roles[q.k]===r).map(q=>q.n):[],y:HS.yeni[p.k]?1:0};
   if(HS.gz[p.k])o.gz=HS.gz[p.k];
+  if((r==='vampir'||r==='zombi')&&ST.ph==='night'&&mm){o.vp=ST.pl.filter(q=>q.a&&HS.roles[q.k]===r).map(q=>{const na=mm[q.k]&&mm[q.k].na,ok=na&&na.g===GK()&&validT(na.t);return[q.n,ok?P(na.t).n:null,q.k===p.k?1:0]})}
   ST.pv[p.k]=obf(JSON.stringify(o),p.k)}
 }
 function hostTick(){
@@ -376,7 +378,11 @@ function hostTick(){
  else if(ST.ph==='night'){let d=0,ch=false;const r=ST.order[ST.ns],act=alv().filter(p=>HS.roles[p.k]===r);
   for(const p of act){const na=m[p.k]&&m[p.k].na;if(na&&na.g===GK()&&validT(na.t)){d++;
    if(r==='gozcu'&&!(HS.gz[p.k]&&HS.gz[p.k][0]===ST.g)){HS.gz[p.k]=[ST.g,R[HS.roles[na.t]].t,P(na.t).n];ch=true}}}
-  if(ch)buildPv();if(d>=act.length&&!ST.nu)ST.nu=Date.now()+(act.length?(r==='gozcu'?6000:3000):6000+Math.random()*4000)}
+  const team=r==='vampir'||r==='zombi',tg=act.map(p=>{const na=m[p.k]&&m[p.k].na;return na&&na.g===GK()&&validT(na.t)?na.t:null});
+  if(ch||team)buildPv();
+  if(d>=act.length){
+   if(team&&act.length>1&&new Set(tg).size>1){if(!ST.vd){ST.vd=Date.now()+20000;ST.nu=ST.vd}}
+   else{const t=Date.now()+(act.length?(r==='gozcu'?6000:3000):6000+Math.random()*4000);if(!ST.nu||ST.nu>t)ST.nu=t;ST.vd=null}}}
  else if(ST.ph==='vote'){ST.dn=alv().filter(p=>{const v=m[p.k]&&m[p.k].vt;return v&&v.g===GK()}).length;if(ST.dn>=alv().length)return resolveVote()}
  if(JSON.stringify(ST)!==before)push();
 }
@@ -388,8 +394,8 @@ function startGame(){
  Object.assign(ST,{order:['vampir','zombi','doktor','gozcu'].filter(r=>c[r]>0),pl:pl.map(p=>({k:p.k,n:p.n,a:1})),gid:Math.random().toString(36).slice(2,8),g:0,ph:'role',dn:0,msg:'',w:null,rev:null,vr:null,lp:null});
  buildPv();push();unlock();
 }
-function startNight(){ST.g++;ST.ph='night';ST.ns=0;ST.nu=null;ST.dn=0;ST.lp=HS.lp;if(!ST.order||!ST.order.length)ST.order=['vampir'];buildPv();push();hostTick()}
-function nextStep(){ST.ns++;ST.nu=null;if(ST.ns>=ST.order.length)return resolveNight();push();hostTick()}
+function startNight(){ST.g++;ST.ph='night';ST.ns=0;ST.nu=null;ST.vd=null;ST.dn=0;ST.lp=HS.lp;if(!ST.order||!ST.order.length)ST.order=['vampir'];buildPv();push();hostTick()}
+function nextStep(){ST.ns++;ST.nu=null;ST.vd=null;if(ST.ns>=ST.order.length)return resolveNight();push();hostTick()}
 function resolveNight(){
  const m=pm(),kills=[],bites=[];let prot=null;
  for(const p of alv()){const na=m[p.k]&&m[p.k].na;if(!na||na.g!==GK()||!validT(na.t))continue;const t=na.t,r=HS.roles[p.k];
@@ -475,6 +481,14 @@ function draw(){
   const sleep=sub=>top+`<div class="center"><div class="moon"${me.a?'':' style="filter:grayscale(1)"'}></div><h1 class="big">${ST.g}. gece</h1><p style="font-size:22px">Uyuyorsun</p><p class="mut">${sub}</p><p style="margin-top:18px">Şu an uyanık: <b style="color:${R[cur].c}">${PL[cur]}</b></p></div>`+fc;
   if(!me.a)return out(sleep('Öldün. Gözlerini kapat, sessizce izle.'),H);
   if(!pv||pv.r!==cur)return out(sleep('Gözlerini kapat. Sıran gelince anlatıcı seni uyandıracak.'),H);
+  if(pv.r==='vampir'||pv.r==='zombi'){const r=pv.r,my=mine.na&&mine.na.g===GK()?mine.na.t:null,vp=pv.vp||[],list=alv().filter(p=>p.k!==PID&&!pv.al.includes(p.n));
+   const cnt={};vp.forEach(([n,t])=>{if(t)cnt[t]=(cnt[t]||0)+1});const all=vp.length&&vp.every(v=>v[1]),same=all&&new Set(vp.map(v=>v[1])).size===1;
+   h=top+`<h1 style="text-align:center;margin:10px 0">Uyan, ${PL[r]}!</h1>`+card(1)+(pv.y?`<div class="banner">Dün gece ısırıldın. Artık sen de bir Zombisin!</div>`:'')+
+   `<div class="card vote"><b>${vp.length>1?'Takım oylaması':'Seçimin'}</b>${vp.map(([n,t,me2])=>`<div class="vr"><span>${esc(n)}${me2?' (sen)':''}</span><b class="${t?'':'mut'}">${t?esc(t):'seçiyor…'}</b></div>`).join('')}
+   ${vp.length>1?(same?`<p class="okt">Anlaştınız: <b>${esc(vp[0][1])}</b>. Birazdan uyuyacaksınız.</p>`:ST.vd?`<p class="warn">Farklı kişileri seçtiniz. <b id="vdt">20</b> sn içinde anlaşın. Anlaşamazsanız en çok oyu alan seçilir, eşitlikte kura çekilir.</p>`:'<p class="mut">Takım arkadaşlarının seçimini canlı görüyorsun, istediğin zaman oyunu değiştirebilirsin.</p>'):''}</div>
+   <h2>${r==='vampir'?'Bu gece kimi öldürüyorsunuz?':'Bu gece kimi ısırıyorsunuz?'}</h2>
+   <div class="grid">${list.map(p=>`<button class="pl ${my===p.k?'sel':''}" data-act="ch" data-k="${esc(p.k)}">${esc(p.n)}${cnt[p.n]?` <span class="vc">${cnt[p.n]} oy</span>`:''}</button>`).join('')}</div>`+fc;
+   H.ch=b=>setMine({na:{g:GK(),t:b.dataset.k}});return out(h,H)}
   if(mine.na&&mine.na.g===GK()){
    if(pv.r==='gozcu'&&pv.gz&&pv.gz[0]===ST.g){const t=TK[pv.gz[1]];h=top+`<div class="rolecard" style="--c:${t[1]}"><p class="mut">${esc(pv.gz[2])} şu tarafta:</p><h1>${t[0]}</h1></div><p class="mut" style="text-align:center">Aklında tut, birazdan uyuyacaksın.</p>`+fc}
    else h=sleep('Seçimin kaydedildi. Gözlerini kapat.');
@@ -533,6 +547,7 @@ function draw(){
 function out(h,H){
  if(h===lastHtml){on=H;return}
  const pk=ST?ST.ph+ST.g:'';lastHtml=h;show(h,H,pk===lastPk);lastPk=pk;
+ if(ST&&ST.ph==='night'&&ST.vd&&document.getElementById('vdt')){const f=()=>{const el=document.getElementById('vdt');if(el)el.textContent=Math.max(0,Math.round((ST.vd-Date.now())/1000))};f();tmr=setInterval(f,500)}
  if(ST&&ST.ph==='day'){const f=()=>{const el=document.getElementById('tm');if(!el)return;const t=Math.max(0,Math.round((ST.dl-Date.now())/1000));el.textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');el.classList.toggle('low',t<=30)};f();tmr=setInterval(f,500)}
 }
 
